@@ -232,6 +232,22 @@
     background:rgba(27,27,27,0.18); border-radius:2px;
   }
 
+  .ic-verity{
+    width:26px; height:26px; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #FFEB6E, #FFC800 80%);
+    border:2px solid #C98A00;
+    position:relative;
+  }
+  .ic-verity::before, .ic-verity::after{
+    content:''; position:absolute; width:3px; height:3px; background:#1B1B1B; border-radius:50%; top:9px;
+  }
+  .ic-verity::before{ left:7px; }
+  .ic-verity::after{ left:16px; }
+  .ic-verity .v-mouth{
+    position:absolute; left:7px; top:13px; width:12px; height:6px;
+    border:2px solid #1B1B1B; border-top:none; border-radius:0 0 10px 10px;
+  }
+
   .ic-guy{ width:20px; height:34px; position:relative; }
   .ic-guy .g-leaf{
     width:9px; height:5px; background:#4B6B2E; position:absolute;
@@ -281,6 +297,46 @@
   #cmdPanel button.active{ background:var(--pop); color:var(--rind-dark); }
   #cmdPanel button.die-btn{ background:var(--flesh); color:#fff; }
   #cmdPanel button.die-btn.active{ background:#7a1f24; color:#fff; }
+
+  /* ---------- Floating question panel for Verity ---------- */
+  #verityPanel{
+    position:absolute;
+    display:none;
+    gap:6px;
+    padding:6px 7px;
+    background:var(--rind-dark);
+    border:2px solid #C98A00;
+    border-radius:999px;
+    transform:translate(-50%,-100%);
+    z-index:6;
+    box-shadow:0 4px 10px rgba(0,0,0,0.25);
+  }
+  #verityPanel input{
+    width:108px;
+    border:none;
+    outline:none;
+    border-radius:999px;
+    padding:6px 12px;
+    font-family:'Inter',sans-serif;
+    font-weight:600;
+    font-size:12px;
+    background:rgba(251,244,230,0.92);
+    color:var(--rind-dark);
+  }
+  #verityPanel button{
+    border:none; cursor:pointer;
+    font-family:'Inter',sans-serif;
+    font-weight:700;
+    font-size:11px;
+    padding:6px 12px;
+    border-radius:999px;
+    background:#FFC800;
+    color:#4a3200;
+    transition:background .12s ease, transform .1s ease;
+    white-space:nowrap;
+  }
+  #verityPanel button:hover{ background:#FFD93D; }
+  #verityPanel button:active{ transform:scale(0.93); }
 
   .toolbar-divider{
     height:2px; background:rgba(251,244,230,0.14); margin:2px 4px; border-radius:2px;
@@ -386,6 +442,10 @@
         </div></div>
         Apple Guy
       </button>
+      <button class="tool-btn" data-tool="verity">
+        <div class="tool-icon"><div class="ic-verity"><div class="v-mouth"></div></div></div>
+        Verity
+      </button>
       <button class="tool-btn" data-tool="robot">
         <div class="tool-icon"><div class="ic-robot"></div></div>
         Pixel bot
@@ -419,7 +479,7 @@
 
     <div id="stage">
       <canvas id="world"></canvas>
-      <div id="hint">Pick a tool, then tap the yard. Tap an Apple Guy to command it.</div>
+      <div id="hint">Pick a tool, then tap the yard. Tap an Apple Guy to command it, or ask Verity a question.</div>
       <div id="count">0 things in the yard</div>
       <div id="cmdPanel">
         <button data-state="stand">ยืน</button>
@@ -427,6 +487,10 @@
         <button data-state="sit">นั่ง</button>
         <button data-state="lie">นอน</button>
         <button data-state="die" class="die-btn">ตาย</button>
+      </div>
+      <div id="verityPanel">
+        <input id="verityInput" type="text" placeholder="1+1" autocomplete="off" />
+        <button id="verityAsk">ตอบ</button>
       </div>
     </div>
   </div>
@@ -445,6 +509,9 @@
   const hint = document.getElementById('hint');
   const countLabel = document.getElementById('count');
   const cmdPanel = document.getElementById('cmdPanel');
+  const verityPanel = document.getElementById('verityPanel');
+  const verityInput = document.getElementById('verityInput');
+  const verityAsk = document.getElementById('verityAsk');
 
   const engine = Engine.create();
   engine.gravity.y = 1;
@@ -491,7 +558,12 @@
   let pixelBots = [];
   let spiders = [];
   let hungryTrees = [];
+  let verities = [];
+  let verityMonsters = [];
+  let speechBubbles = [];
   let selectedGuy = null;
+  let selectedVerity = null;
+  const VERITY_TRANSFORM_MS = 30000;
 
   function trackSpawn(body){
     spawnOrder.push(body);
@@ -667,6 +739,63 @@
     beep(145, 0.1, 'sawtooth');
   }
 
+  // ---------------- Verity: a friendly smiley that answers questions, then grows up ----------------
+  function spawnVerity(pos){
+    const r = 22;
+    const b = Bodies.circle(pos.x, pos.y, r, {
+      restitution:0.6, friction:0.2, density:0.0015,
+      render:{ fillStyle:'transparent', lineWidth:0 }
+    });
+    b.isVerity = true;
+    Composite.add(world, b);
+    trackSpawn(b);
+    verities.push({ body:b, start:performance.now() });
+    beep(600, 0.08, 'triangle');
+  }
+
+  function spawnVerityMonster(pos){
+    const group = Body.nextGroup(true);
+    const opts = { collisionFilter:{ group }, friction:0.6, frictionAir:0.012, restitution:0.1, density:0.0019,
+      render:{ fillStyle:'#FFD93D', strokeStyle:'#C98A00', lineWidth:3 } };
+
+    const head  = Bodies.circle(pos.x, pos.y - 92, 26, { ...opts });
+    const torso = Bodies.rectangle(pos.x, pos.y - 34, 46, 92, { ...opts, chamfer:{ radius:10 } });
+    const armL  = Bodies.rectangle(pos.x - 34, pos.y - 40, 15, 70, { ...opts, chamfer:{ radius:6 } });
+    const armR  = Bodies.rectangle(pos.x + 34, pos.y - 40, 15, 70, { ...opts, chamfer:{ radius:6 } });
+    const legL  = Bodies.rectangle(pos.x - 14, pos.y + 44, 17, 76, { ...opts, chamfer:{ radius:6 } });
+    const legR  = Bodies.rectangle(pos.x + 14, pos.y + 44, 17, 76, { ...opts, chamfer:{ radius:6 } });
+    const parts = [head, torso, armL, armR, legL, legR];
+
+    const ragdollId = Common.nextId();
+    parts.forEach(p => { p.ragdollId = ragdollId; p.isVerityMonster = true; });
+    head.isVerityHead = true;
+
+    const cOpts = { stiffness:0.7, damping:0.18, render:{ visible:false } };
+    const constraints = [
+      Constraint.create({ bodyA:head,  bodyB:torso, pointA:{x:0,y:24},  pointB:{x:0,y:-46}, ...cOpts }),
+      Constraint.create({ bodyA:torso, bodyB:armL,  pointA:{x:-20,y:-34}, pointB:{x:0,y:-32}, ...cOpts }),
+      Constraint.create({ bodyA:torso, bodyB:armR,  pointA:{x:20,y:-34},  pointB:{x:0,y:-32}, ...cOpts }),
+      Constraint.create({ bodyA:torso, bodyB:legL,  pointA:{x:-13,y:44}, pointB:{x:0,y:-34}, ...cOpts }),
+      Constraint.create({ bodyA:torso, bodyB:legR,  pointA:{x:13,y:44},  pointB:{x:0,y:-34}, ...cOpts })
+    ];
+
+    Composite.add(world, parts);
+    Composite.add(world, constraints);
+    trackSpawn(head);
+    head.ragdollParts = parts;
+    head.ragdollConstraints = constraints;
+
+    verityMonsters.push({ head, torso, armL, armR, legL, legR, parts, constraints, ragdollId });
+    beep(130, 0.3, 'sawtooth');
+  }
+
+  function transformVerityToMonster(v){
+    const pos = { x:v.body.position.x, y:v.body.position.y };
+    if(selectedVerity === v) deselectVerity();
+    removeAnything(v.body, true);
+    spawnVerityMonster(pos);
+  }
+
   function setGuyState(guy, newState){
     const body = guy.body;
     const target = GUY_STATES[newState];
@@ -708,6 +837,40 @@
         btn.classList.toggle('active', selectedGuy.state === s);
       }
     });
+  }
+
+  function selectVerity(body){
+    const v = verities.find(item => item.body === body);
+    if(!v) return;
+    selectedVerity = v;
+    verityPanel.style.display = 'flex';
+    verityInput.value = '';
+    verityInput.focus();
+  }
+  function deselectVerity(){
+    selectedVerity = null;
+    verityPanel.style.display = 'none';
+  }
+  function answerVerityQuestion(){
+    if(!selectedVerity) return;
+    const raw = verityInput.value.trim();
+    if(!raw) return;
+    const expr = raw.replace(/=\s*$/,'');
+    let text;
+    if(/^[0-9+\-*/.()\s]+$/.test(expr) && expr.length > 0 && expr.length <= 40){
+      try{
+        const result = Function('"use strict"; return (' + expr + ')')();
+        text = (typeof result === 'number' && isFinite(result))
+          ? String(Math.round(result * 1000) / 1000)
+          : '?';
+      }catch(e){ text = '?'; }
+    } else {
+      text = '?';
+    }
+    speechBubbles.push({ body:selectedVerity.body, text, start:performance.now(), duration:3000 });
+    beep(760, 0.07, 'triangle');
+    verityInput.value = '';
+    verityInput.focus();
   }
 
   function drawApplePixel(c, w, h, facing){
@@ -901,6 +1064,69 @@
     ctx.restore();
   }
 
+  function drawVerityBall(v){
+    const b = v.body;
+    const r = b.circleRadius;
+    ctx.save();
+    ctx.translate(b.position.x, b.position.y);
+    ctx.rotate(b.angle);
+    const g = ctx.createRadialGradient(-r*0.3, -r*0.35, r*0.15, 0, 0, r);
+    g.addColorStop(0, '#FFEB6E');
+    g.addColorStop(1, '#FFC800');
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2);
+    ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = '#C98A00'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#1B1B1B';
+    ctx.beginPath(); ctx.arc(-r*0.35, -r*0.15, r*0.11, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(r*0.35, -r*0.15, r*0.11, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#1B1B1B'; ctx.lineWidth = Math.max(2, r*0.1); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, r*0.08, r*0.42, 0.15*Math.PI, 0.85*Math.PI); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawVerityFace(m){
+    const b = m.head;
+    ctx.save();
+    ctx.translate(b.position.x, b.position.y);
+    ctx.rotate(b.angle);
+    ctx.fillStyle = '#1B1B1B';
+    ctx.beginPath(); ctx.arc(-9, -4, 3.4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(9, -4, 3.4, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#1B1B1B'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, 3, 12, 0.12*Math.PI, 0.88*Math.PI); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawSpeechBubbles(now){
+    speechBubbles = speechBubbles.filter(sb => now - sb.start < sb.duration && Composite.allBodies(world).includes(sb.body));
+    speechBubbles.forEach(sb => {
+      const t = (now - sb.start) / sb.duration;
+      const alpha = t < 0.82 ? 1 : Math.max(0, (1 - t) / 0.18);
+      const x = sb.body.position.x;
+      const y = sb.body.bounds.min.y - 20;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = "700 15px 'Inter', sans-serif";
+      const textW = ctx.measureText(sb.text).width;
+      const padX = 11, w = Math.max(30, textW + padX*2), h = 26;
+      ctx.fillStyle = '#FBF4E6';
+      roundRectPath(ctx, x - w/2, y - h, w, h, 9);
+      ctx.fill();
+      ctx.strokeStyle = '#1B1B1B'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 6, y);
+      ctx.lineTo(x, y + 8);
+      ctx.lineTo(x + 6, y);
+      ctx.closePath();
+      ctx.fillStyle = '#FBF4E6'; ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#1B1B1B';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(sb.text, x, y - h/2 + 1);
+      ctx.restore();
+    });
+  }
+
   function updateSpiders(now){
     spiders = spiders.filter(spider => Composite.allBodies(world).includes(spider));
     spiders.forEach(spider => {
@@ -922,6 +1148,36 @@
       effects.push({ x:victim.body.position.x, y:victim.body.position.y, start:now, duration:360, color:'#F2545B' });
       removeAnything(victim.body);
       beep(80, 0.16, 'square');
+    });
+  }
+
+  function updateVerities(now){
+    verities = verities.filter(v => Composite.allBodies(world).includes(v.body));
+    const toTransform = verities.filter(v => now - v.start >= VERITY_TRANSFORM_MS);
+    toTransform.forEach(v => transformVerityToMonster(v));
+
+    if(selectedVerity){
+      if(!Composite.allBodies(world).includes(selectedVerity.body)){
+        deselectVerity();
+      } else {
+        const b = selectedVerity.body;
+        const left = Math.min(Math.max(b.position.x, 70), W-70);
+        verityPanel.style.left = left + 'px';
+        verityPanel.style.top = Math.max(8, b.bounds.min.y - 14) + 'px';
+      }
+    }
+
+    verityMonsters = verityMonsters.filter(m => Composite.allBodies(world).includes(m.head));
+  }
+
+  function animateVerityMonsters(now){
+    const t = now / 320;
+    const push = 0.00002;
+    verityMonsters.forEach(m => {
+      Body.applyForce(m.armL, m.armL.position, { x: Math.sin(t) * push * m.armL.mass, y:0 });
+      Body.applyForce(m.armR, m.armR.position, { x: Math.sin(t + Math.PI) * push * m.armR.mass, y:0 });
+      Body.applyForce(m.legL, m.legL.position, { x: Math.sin(t + 1) * push * 0.6 * m.legL.mass, y:0 });
+      Body.applyForce(m.legR, m.legR.position, { x: Math.sin(t + 1 + Math.PI) * push * 0.6 * m.legR.mass, y:0 });
     });
   }
 
@@ -977,6 +1233,10 @@
       }
       if(body.isHungryTree) hungryTrees = hungryTrees.filter(tree => tree !== body);
       if(body.isSpider) spiders = spiders.filter(spider => spider !== body);
+      if(body.isVerity){
+        verities = verities.filter(v => v.body !== body);
+        if(selectedVerity && selectedVerity.body === body) deselectVerity();
+      }
     }
   }
 
@@ -1105,6 +1365,7 @@
       const p = e.mouse.position;
       handleEmptyClick(p);
       deselectGuy();
+      deselectVerity();
     }
   });
 
@@ -1121,8 +1382,13 @@
       explode(p);
     } else if (e.body.isAppleGuy){
       selectGuy(e.body);
+      deselectVerity();
+    } else if (e.body.isVerity){
+      selectVerity(e.body);
+      deselectGuy();
     } else {
       deselectGuy();
+      deselectVerity();
     }
   });
 
@@ -1139,6 +1405,11 @@
     });
   });
 
+  verityAsk.addEventListener('click', answerVerityQuestion);
+  verityInput.addEventListener('keydown', (e) => {
+    if(e.key === 'Enter'){ answerVerityQuestion(); }
+  });
+
   function handleEmptyClick(p){
     switch(currentTool){
       case 'seed': spawnSeed(p); beep(700,0.05,'triangle'); break;
@@ -1146,6 +1417,7 @@
       case 'chunk': spawnChunk(p); beep(220,0.07,'sine'); break;
       case 'wobbler': spawnWobbler(p); beep(500,0.09,'triangle'); break;
       case 'appleguy': spawnAppleGuy(p); break;
+      case 'verity': spawnVerity(p); break;
       case 'robot': spawnPixelBot(p); break;
       case 'spider': spawnSpider(p); break;
       case 'wall': spawnWall(p); beep(150,0.06,'square'); break;
@@ -1185,6 +1457,7 @@
     if(b.isHungryTree) return; // drawn separately with custom sprite
     if(b.isPixelBot) return; // drawn separately with custom sprite
     if(b.isSpider) return; // drawn separately with custom sprite
+    if(b.isVerity) return; // drawn separately with custom sprite
     const r = b.render || {};
     ctx.lineWidth = r.lineWidth || 2;
     ctx.strokeStyle = r.strokeStyle || '#333';
@@ -1311,6 +1584,8 @@
     updateHungryTrees(now);
     updateSpiders(now);
     updateStorms(now);
+    updateVerities(now);
+    animateVerityMonsters(now);
     Engine.update(engine, delta);
 
     ctx.clearRect(0,0,W,H);
@@ -1322,8 +1597,11 @@
     spiders.forEach(spider => drawSpider(spider, now));
     appleGuys.forEach(drawGuySprite);
     pixelBots.forEach(drawPixelBot);
+    verities.forEach(v => drawVerityBall(v));
+    verityMonsters.forEach(m => drawVerityFace(m));
     drawDragLine();
     drawEffects(now);
+    drawSpeechBubbles(now);
 
     const n = Composite.allBodies(world).filter(b=>!b.isBoundary).length;
     countLabel.textContent = n + (n===1 ? ' thing in the yard' : ' things in the yard');
