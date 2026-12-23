@@ -327,7 +327,10 @@ function drawScene(dt){
   ctx.restore();
 
   // road polygon
-  const vpX = W/2 + Math.sin(state.t*0.15)*6; // tiny sway for unease
+  // first-person cockpit view: the car itself is fixed on screen, so steering
+  // pans the road the opposite way (driver's-eye parallax) instead of moving a car sprite
+  const camShift = state.playerX * (W*0.40);
+  const vpX = W/2 + Math.sin(state.t*0.15)*6 - camShift;
   const topHW = roadHalfWidthAt(0) * W;
   const botHW = roadHalfWidthAt(1) * W;
   ctx.fillStyle = '#1b1c22';
@@ -424,18 +427,10 @@ function drawScene(dt){
     ctx.restore();
   }
 
-  // ---- player car (simple shape, bottom centre, offset by playerX) ----
-  const carW = W*0.1, carH = carW*1.5;
-  const carX = W/2 + state.playerX * (botHW - carW*0.6);
-  const carY = H - carH*0.65 + Math.sin(state.shakeT*40)*(state.shakeT>0?6:0);
-  ctx.save();
-  ctx.translate(carX, carY);
-  ctx.rotate(state.steer * 0.12);
-  ctx.fillStyle = '#20242f';
-  roundRect(ctx, -carW/2, -carH/2, carW, carH, 10); ctx.fill();
-  ctx.fillStyle = '#0a0c12';
-  roundRect(ctx, -carW*0.38, -carH*0.28, carW*0.76, carH*0.34, 6); ctx.fill();
-  ctx.restore();
+  // first-person: the car doesn't move on screen, only the road does (via camShift above)
+  const shakeOfs = Math.sin(state.shakeT*40)*(state.shakeT>0?6:0);
+  const viewCX = W/2;
+  const hoodY = H - H*0.03 + shakeOfs;
 
   // ---- fog overlay (vignette + distance fog) ----
   const fogGrad = ctx.createLinearGradient(0,horizonY,0,H);
@@ -449,20 +444,21 @@ function drawScene(dt){
   topFog.addColorStop(1, `rgba(150,160,180,${0.35*state.fog+0.1})`);
   ctx.fillStyle = topFog; ctx.fillRect(0,0,W,horizonY);
 
-  // ---- headlight cones (lighten the area directly ahead) ----
+  // ---- headlight cones (fixed to the car, lighten the area directly ahead) ----
+  const coneDX = W*0.10;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   [-1,1].forEach(side => {
-    const baseX = carX + side*carW*0.32;
-    const grad = ctx.createRadialGradient(baseX, carY-carH*0.3, 2, baseX, carY-carH*0.3, H*0.55);
+    const baseX = viewCX + side*coneDX;
+    const grad = ctx.createRadialGradient(baseX, hoodY, 2, baseX, hoodY, H*0.55);
     grad.addColorStop(0, 'rgba(255,238,190,0.16)');
     grad.addColorStop(0.5, 'rgba(255,230,180,0.05)');
     grad.addColorStop(1, 'rgba(255,230,180,0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(baseX, carY-carH*0.3);
-    ctx.lineTo(baseX - carW*1.6, horizonY);
-    ctx.lineTo(baseX + carW*2.6, horizonY);
+    ctx.moveTo(baseX, hoodY);
+    ctx.lineTo(baseX - coneDX*2.6, horizonY);
+    ctx.lineTo(baseX + coneDX*3.6, horizonY);
     ctx.closePath(); ctx.fill();
   });
   ctx.restore();
@@ -478,6 +474,84 @@ function drawScene(dt){
     ctx.fillStyle = `rgba(255,255,255,${state.flashT})`;
     ctx.fillRect(0,0,W,H);
   }
+
+  drawCockpit(shakeOfs);
+}
+
+/* ---- driver's-eye cockpit: windshield pillars, dashboard, steering wheel ----
+   Fixed in screen space (this is what the driver sees, not the road) — drawn
+   last so it always frames the view. Steering wheel sits on the right for a
+   right-hand-drive car (ซ้ายมือ รถพวงมาลัยขวา แบบรถไทย). */
+function drawCockpit(bob){
+  const dashH = H * 0.20;
+  const dashY = H - dashH + bob*0.5;
+
+  // A-pillars (windshield frame) at the far edges
+  ctx.fillStyle = '#07080b';
+  ctx.beginPath();
+  ctx.moveTo(0,0); ctx.lineTo(W*0.10,0); ctx.lineTo(0,H*0.5); ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(W,0); ctx.lineTo(W*0.90,0); ctx.lineTo(W,H*0.5); ctx.closePath(); ctx.fill();
+
+  // rear-view mirror
+  const mw = W*0.16, mh = mw*0.26;
+  ctx.fillStyle = '#0a0b10';
+  roundRect(ctx, W/2-mw/2, H*0.025+bob*0.3, mw, mh, 8); ctx.fill();
+  ctx.fillStyle = 'rgba(120,130,150,0.22)';
+  roundRect(ctx, W/2-mw/2+4, H*0.025+bob*0.3+4, mw-8, mh-8, 5); ctx.fill();
+
+  // dashboard body
+  const dashGrad = ctx.createLinearGradient(0,dashY,0,H);
+  dashGrad.addColorStop(0,'#1a140f');
+  dashGrad.addColorStop(1,'#0a0705');
+  ctx.fillStyle = dashGrad;
+  ctx.beginPath();
+  ctx.moveTo(0,H);
+  ctx.lineTo(0, dashY + dashH*0.55);
+  ctx.quadraticCurveTo(W*0.5, dashY, W, dashY + dashH*0.55);
+  ctx.lineTo(W,H);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, dashY + dashH*0.55);
+  ctx.quadraticCurveTo(W*0.5, dashY, W, dashY + dashH*0.55);
+  ctx.stroke();
+
+  // instrument glow (small amber dial on the left side of the dash)
+  const dialX = W*0.22, dialY = dashY + dashH*0.62;
+  const dialR = dashH*0.22;
+  const dialGlow = ctx.createRadialGradient(dialX,dialY,0,dialX,dialY,dialR*1.6);
+  dialGlow.addColorStop(0,'rgba(255,180,74,0.5)');
+  dialGlow.addColorStop(1,'rgba(255,180,74,0)');
+  ctx.fillStyle = dialGlow;
+  ctx.beginPath(); ctx.arc(dialX,dialY,dialR*1.6,0,7); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,200,120,0.55)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(dialX,dialY,dialR,0,7); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,210,140,0.85)';
+  const needleA = -2.3 + Math.min(1, state.speed/state.maxSpeed) * 2.0;
+  ctx.save(); ctx.translate(dialX,dialY); ctx.rotate(needleA);
+  ctx.fillRect(0,-1.5, dialR*0.85, 3);
+  ctx.restore();
+
+  // steering wheel — right side (RHD), rotates with steer input
+  const wheelX = W*0.70, wheelY = dashY + dashH*0.42;
+  const wheelR = dashH*0.62;
+  ctx.save();
+  ctx.translate(wheelX, wheelY);
+  ctx.rotate(state.steer * 0.55);
+  ctx.strokeStyle = '#14100c';
+  ctx.lineWidth = wheelR*0.16;
+  ctx.beginPath(); ctx.arc(0,0,wheelR,0.15,Math.PI*2-0.15); ctx.stroke();
+  ctx.strokeStyle = '#2a211a';
+  ctx.lineWidth = wheelR*0.08;
+  [0, 2.1, 4.2].forEach(a => {
+    ctx.beginPath(); ctx.moveTo(0,0);
+    ctx.lineTo(Math.cos(a)*wheelR*0.92, Math.sin(a)*wheelR*0.92);
+    ctx.stroke();
+  });
+  ctx.fillStyle = '#1c1611';
+  ctx.beginPath(); ctx.arc(0,0,wheelR*0.22,0,7); ctx.fill();
+  ctx.restore();
 }
 
 function roundRect(ctx,x,y,w,h,r){
