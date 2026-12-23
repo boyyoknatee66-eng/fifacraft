@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>ถนนผี – สายหมอกยามดึก</title>
+<meta name="description" content="เกมขับรถสยองขวัญยามดึก หมอกหนา ไฟหน้ารถส่องได้แค่ระยะสั้น ๆ หลบหญิงสาวชุดไทยที่โผล่มาร่ายรำกลางถนน">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;700;800&family=Sarabun:wght@400;700&display=swap" rel="stylesheet">
+<!--
+  ถนนผี – สายหมอกยามดึก
+  ไฟล์เดียวจบ ใช้ Canvas 2D ล้วน (pseudo-3D road) + Web Audio synth สำหรับเพลงหลอน ๆ
+  ไม่มีไฟล์เสียง/ภาพนอก ยกเว้นรูปปก/ภาพตัวอย่างของหน้ารวมเกม
+-->
+<style>
+:root{
+  --ink:#06070a; --panel:#10131a; --line:#232a3a;
+  --bone:#e8ecf5; --dim:#9aa3b8;
+  --amber:#ffb54a; --gold:#ffd75e; --alarm:#ff4d5e; --ok:#2ee66b;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;overflow:hidden;color:var(--bone);
+  font-family:'Sarabun','Noto Sans Thai',Tahoma,sans-serif;touch-action:none;
+  -webkit-user-select:none;user-select:none}
+.hidden{display:none!important}
+#game{position:fixed;inset:0}
+#game canvas{display:block;width:100%;height:100%}
+
+.overlay{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
+  padding:24px;overflow-y:auto;background:rgba(4,5,8,.86);backdrop-filter:blur(4px)}
+.panel{max-width:560px;width:100%;text-align:center}
+h1{font-family:'Kanit',sans-serif;font-weight:800;line-height:1.05;letter-spacing:.5px;
+  font-size:clamp(38px,7vw,64px);color:var(--bone);
+  text-shadow:0 0 18px rgba(255,77,94,.45),0 0 60px rgba(255,77,94,.2),0 4px 0 #000}
+.sub{font-family:'Kanit',sans-serif;font-weight:500;font-size:clamp(16px,2.6vw,20px);color:var(--amber);margin:6px 0 18px}
+.story{max-width:48ch;margin:0 auto;color:#c3ccdd;font-size:14.5px;line-height:1.8;font-weight:300}
+.ctrls{margin:20px auto 6px;display:inline-grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center;
+  font-size:14.5px;color:#cfc7b3;text-align:left}
+.ctrls div:nth-child(odd){text-align:right}
+kbd{display:inline-block;min-width:26px;padding:1px 8px;margin:0 2px;border-radius:6px;text-align:center;
+  font:700 12.5px/22px 'Sarabun',sans-serif;color:var(--bone);background:#1b2230;border:1px solid var(--line);border-bottom-width:3px}
+.row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+.btn{font:700 18px 'Kanit',sans-serif;color:#1a1207;background:var(--gold);border:0;border-radius:12px;
+  padding:12px 30px;cursor:pointer;box-shadow:0 5px 0 #a07a12,0 0 30px rgba(255,215,94,.3)}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #a07a12}
+.btn.ghost{background:transparent;color:var(--bone);border:2px solid var(--line);box-shadow:none;font-size:15px;padding:10px 22px}
+#end h2{font-family:'Kanit',sans-serif;font-weight:800;font-size:clamp(32px,6vw,52px);line-height:1.1;color:var(--alarm);
+  text-shadow:0 0 30px rgba(255,77,94,.45)}
+#end .stats{margin-top:14px;font:600 20px 'Kanit',sans-serif;color:var(--bone)}
+#end p{margin-top:10px;color:#c3ccdd;font-size:14px}
+
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+#stats{position:absolute;left:14px;top:14px;padding:9px 14px;border-radius:12px;background:rgba(6,9,10,.6);
+  border:1px solid rgba(255,255,255,.08);font:500 16px 'Kanit',sans-serif;display:grid;gap:3px}
+#stats b{color:var(--gold)}
+#warn{position:absolute;left:50%;top:14px;transform:translateX(-50%);padding:7px 16px;border-radius:999px;
+  background:rgba(255,77,94,.16);border:1px solid rgba(255,77,94,.5);color:#ffb6bd;font:600 13px 'Kanit',sans-serif;
+  opacity:0;transition:.25s opacity;letter-spacing:.3px}
+#warn.on{opacity:1}
+#pauseBtn,#muteBtn{position:absolute;top:14px;width:42px;height:42px;border-radius:50%;background:rgba(10,12,18,.6);
+  border:1px solid rgba(255,255,255,.14);color:#fff;font-size:17px;display:grid;place-items:center;pointer-events:auto}
+#pauseBtn{right:14px}
+#muteBtn{right:64px}
+
+#touch{position:absolute;inset:0;pointer-events:none}
+.tbtn{position:absolute;bottom:22px;width:78px;height:78px;border-radius:50%;background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.2);display:grid;place-items:center;font-size:30px;color:#fff;pointer-events:auto}
+#tLeft{left:22px} #tRight{left:112px}
+#tBrake{right:22px;background:rgba(255,77,94,.14);border-color:rgba(255,77,94,.4);font-size:14px;font-weight:700;font-family:'Kanit',sans-serif}
+@media (hover:hover) and (pointer:fine){ #touch{display:none} }
+
+.flash{position:fixed;inset:0;z-index:40;background:#fff;opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+
+<div id="game"><canvas id="c"></canvas></div>
+
+<div id="hud" class="hidden">
+  <div id="stats">
+    <div>ระยะทาง <b id="hDist">0</b> ม.</div>
+    <div>สถิติ <b id="hBest">0</b> ม.</div>
+  </div>
+  <div id="warn">มีบางอย่างอยู่ข้างหน้า…</div>
+  <button id="pauseBtn">⏸</button>
+  <button id="muteBtn">🔊</button>
+  <div id="touch">
+    <div class="tbtn" id="tLeft">◀</div>
+    <div class="tbtn" id="tRight">▶</div>
+    <div class="tbtn" id="tBrake">เบรก</div>
+  </div>
+</div>
+
+<div class="overlay" id="menu">
+  <div class="panel">
+    <h1>ถนนผี</h1>
+    <div class="sub">สายหมอกยามดึก</div>
+    <p class="story">คุณขับรถกลับบ้านคนเดียวดึกดื่นผ่านถนนชนบทที่ไม่มีไฟส่องสว่าง
+      หมอกลงหนาจนไฟหน้ารถส่องได้แค่ระยะสั้น ๆ ได้ยินเสียงดนตรีไทยแว่วมาจากในป่า…
+      แล้วจู่ ๆ ก็มีเงาหญิงสาวชุดไทยยืนร่ายรำอยู่กลางถนน หักหลบให้ทันก่อนที่จะสายเกินไป</p>
+    <div class="ctrls">
+      <div><kbd>◀</kbd><kbd>▶</kbd> / <kbd>A</kbd><kbd>D</kbd></div><div>บังคับเลี้ยวซ้าย–ขวา</div>
+      <div><kbd>▼</kbd> / <kbd>S</kbd></div><div>แตะเบรกชะลอรถ</div>
+      <div><kbd>P</kbd></div><div>หยุดเกมชั่วคราว</div>
+    </div>
+    <div class="row">
+      <button class="btn" id="startBtn">▶ ออกเดินทาง</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="pause">
+  <div class="panel">
+    <h1 style="font-size:clamp(30px,5vw,46px);text-shadow:none;color:#fff">หยุดชั่วคราว</h1>
+    <div class="row">
+      <button class="btn" id="resumeBtn">▶ เล่นต่อ</button>
+      <button class="btn ghost" id="quitBtn">ออกจากเกม</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="end">
+  <div class="panel">
+    <h2 id="endTitle">รถชน!</h2>
+    <p id="endDesc">เงานั้นอยู่ใกล้กว่าที่คุณคิด…</p>
+    <div class="stats">ระยะทาง <span id="endDist">0</span> ม. · สถิติ <span id="endBest">0</span> ม.</div>
+    <div class="row">
+      <button class="btn" id="retryBtn">↻ ลองอีกครั้ง</button>
+      <button class="btn ghost" id="homeBtn">กลับหน้ารวมเกม</button>
+    </div>
+  </div>
+</div>
+
+<div class="flash" id="flash"></div>
+
+<script>
+(() => {
+"use strict";
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+
+let W = 0, H = 0, DPR = 1;
+function resize(){
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ============================================================
+   AUDIO — เพลงหลอน ๆ สังเคราะห์เองสด ๆ (ไม่ใช้ไฟล์ลิขสิทธิ์)
+   สเกล pentatonic กลิ่นอายไทย + โดรนลึก + ลมหวีด + เสียง jump-scare
+   ============================================================ */
+let actx = null, masterGain, droneGain, musicGain, windGain;
+let musicTimer = null, windSrc = null;
+let muted = false;
+
+function initAudio(){
+  if (actx) return;
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = actx.createGain(); masterGain.gain.value = 0.9; masterGain.connect(actx.destination);
+
+  droneGain = actx.createGain(); droneGain.gain.value = 0.05; droneGain.connect(masterGain);
+  const drone = actx.createOscillator(); drone.type = 'sine'; drone.frequency.value = 55;
+  const drone2 = actx.createOscillator(); drone2.type = 'sine'; drone2.frequency.value = 55 * 1.5;
+  drone.connect(droneGain); drone2.connect(droneGain);
+  drone.start(); drone2.start();
+
+  // wind: filtered noise
+  const bufSize = actx.sampleRate * 2;
+  const buf = actx.createBuffer(1, bufSize, actx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * 0.6;
+  windSrc = actx.createBufferSource(); windSrc.buffer = buf; windSrc.loop = true;
+  const windFilter = actx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 500; windFilter.Q.value = 0.6;
+  windGain = actx.createGain(); windGain.gain.value = 0.035;
+  windSrc.connect(windFilter); windFilter.connect(windGain); windGain.connect(masterGain);
+  windSrc.start();
+
+  musicGain = actx.createGain(); musicGain.gain.value = 0.18; musicGain.connect(masterGain);
+
+  scheduleMusic();
+}
+
+// Thai-flavoured pentatonic scale (approx, built on D)
+const SCALE = [293.66, 329.63, 369.99, 440.00, 493.88, 587.33, 659.25, 739.99];
+function scheduleMusic(){
+  const playNote = () => {
+    if (!actx || muted) { musicTimer = setTimeout(playNote, 900); return; }
+    const freq = SCALE[Math.floor(Math.random()*SCALE.length)] * (Math.random() < 0.15 ? 0.5 : 1);
+    const t = actx.currentTime;
+    const osc = actx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = freq;
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.5, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
+    osc.connect(g); g.connect(musicGain);
+    osc.start(t); osc.stop(t + 1.7);
+    const next = 650 + Math.random() * 950;
+    musicTimer = setTimeout(playNote, next);
+  };
+  playNote();
+}
+
+function screamSound(){
+  if (!actx) return;
+  const t = actx.currentTime;
+  // dissonant sting
+  [220, 233, 311].forEach((f,i) => {
+    const osc = actx.createOscillator();
+    osc.type = i === 0 ? 'sawtooth' : 'square';
+    osc.frequency.setValueAtTime(f, t);
+    osc.frequency.exponentialRampToValueAtTime(f * 0.4, t + 0.9);
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.35, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.0);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(t); osc.stop(t + 1.0);
+  });
+}
+
+function honkTick(){
+  if (!actx || muted) return;
+  const t = actx.currentTime;
+  const osc = actx.createOscillator();
+  osc.type = 'square'; osc.frequency.value = 880;
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.08, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+  osc.connect(g); g.connect(masterGain);
+  osc.start(t); osc.stop(t + 0.13);
+}
+
+function setMuted(m){
+  muted = m;
+  if (masterGain) masterGain.gain.value = m ? 0 : 0.9;
+  $('muteBtn').textContent = m ? '🔇' : '🔊';
+}
+
+/* ============================================================
+   GAME STATE
+   ============================================================ */
+const BEST_KEY = 'ghostroad_best_v1';
+let best = Number(localStorage.getItem(BEST_KEY) || 0) || 0;
+
+const state = {
+  running: false, paused: false, over: false,
+  distance: 0, speed: 0, baseSpeed: 260, maxSpeed: 520,
+  playerX: 0,       // -1 .. 1 lateral position on road
+  steer: 0,
+  braking: false,
+  fog: 0.55,          // 0..1 how thick fog is (visibility)
+  t: 0,
+  nextGhostAt: 6,     // distance (in "road units") until next ghost spawn
+  ghost: null,        // {ahead, lane, phase, warned}
+  shakeT: 0,
+  flashT: 0,
+};
+
+function resetGame(){
+  state.running = true; state.paused = false; state.over = false;
+  state.distance = 0; state.speed = state.baseSpeed;
+  state.playerX = 0; state.steer = 0; state.braking = false;
+  state.fog = 0.5; state.t = 0;
+  state.nextGhostAt = 500 + Math.random()*300;
+  state.ghost = null;
+  state.shakeT = 0; state.flashT = 0;
+  $('hDist').textContent = '0';
+  $('hBest').textContent = String(Math.round(best));
+}
+
+/* ----- input ----- */
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === 'p' || e.key === 'P') togglePause();
+  if (['arrowleft','arrowright','arrowup','arrowdown',' '].includes(e.key.toLowerCase())) e.preventDefault();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+let touchLeft = false, touchRight = false, touchBrake = false;
+function bindTouch(el, onDown, onUp){
+  el.addEventListener('touchstart', e => { e.preventDefault(); onDown(); }, {passive:false});
+  el.addEventListener('touchend', e => { e.preventDefault(); onUp(); }, {passive:false});
+  el.addEventListener('mousedown', onDown);
+  el.addEventListener('mouseup', onUp);
+  el.addEventListener('mouseleave', onUp);
+}
+bindTouch($('tLeft'), () => touchLeft = true, () => touchLeft = false);
+bindTouch($('tRight'), () => touchRight = true, () => touchRight = false);
+bindTouch($('tBrake'), () => touchBrake = true, () => touchBrake = false);
+
+/* ============================================================
+   ROAD / RENDER (pseudo-3D single-segment perspective road)
+   ============================================================ */
+function roadHalfWidthAt(t){ // t: 0 (horizon) .. 1 (bottom)
+  const top = 0.025, bottom = 0.46;
+  return (top + (bottom - top) * Math.pow(t, 1.7));
+}
+function roadYAt(t, horizonY){
+  return horizonY + (H - horizonY) * Math.pow(t, 1.7);
+}
+
+function drawScene(dt){
+  const horizonY = H * 0.40;
+  // sky
+  const skyGrad = ctx.createLinearGradient(0,0,0,horizonY);
+  skyGrad.addColorStop(0, '#05060a');
+  skyGrad.addColorStop(1, '#141a28');
+  ctx.fillStyle = skyGrad; ctx.fillRect(0,0,W,horizonY);
+  // ground
+  ctx.fillStyle = '#0c0d12'; ctx.fillRect(0,horizonY,W,H-horizonY);
+
+  // moon
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = '#dfe4ef';
+  ctx.beginPath(); ctx.arc(W*0.82, horizonY*0.3, Math.min(W,H)*0.035, 0, 7); ctx.fill();
+  ctx.restore();
+
+  // road polygon
+  const vpX = W/2 + Math.sin(state.t*0.15)*6; // tiny sway for unease
+  const topHW = roadHalfWidthAt(0) * W;
+  const botHW = roadHalfWidthAt(1) * W;
+  ctx.fillStyle = '#1b1c22';
+  ctx.beginPath();
+  ctx.moveTo(vpX-topHW, horizonY);
+  ctx.lineTo(vpX+topHW, horizonY);
+  ctx.lineTo(vpX+botHW, H);
+  ctx.lineTo(vpX-botHW, H);
+  ctx.closePath(); ctx.fill();
+
+  // edge lines
+  ctx.strokeStyle = '#454a5c'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(vpX-topHW,horizonY); ctx.lineTo(vpX-botHW,H); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(vpX+topHW,horizonY); ctx.lineTo(vpX+botHW,H); ctx.stroke();
+
+  // dashed centre line, scrolling with distance
+  const dashCount = 18;
+  const scrollT = (state.distance * 0.02) % (1/ (dashCount/2));
+  ctx.fillStyle = '#b8b792';
+  for (let i=0;i<dashCount;i++){
+    let t0 = (i/dashCount) - scrollT;
+    t0 = ((t0 % 1) + 1) % 1;
+    if (i % 2 === 1) continue;
+    const t1 = t0 + (0.5/dashCount);
+    const y0 = roadYAt(t0, horizonY), y1 = roadYAt(Math.min(t1,0.999), horizonY);
+    const hw0 = roadHalfWidthAt(t0)*W*0.012, hw1 = roadHalfWidthAt(t1)*W*0.012;
+    ctx.beginPath();
+    ctx.moveTo(vpX-hw0,y0); ctx.lineTo(vpX+hw0,y0); ctx.lineTo(vpX+hw1,y1); ctx.lineTo(vpX-hw1,y1);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // ---- ghost ----
+  if (state.ghost){
+    const g = state.ghost;
+    const t = 1 - Math.max(0, Math.min(1, g.ahead / g.spawnAhead)); // 0 far .. 1 close
+    const tt = 0.02 + t*0.97;
+    const gy = roadYAt(tt, horizonY);
+    const hw = roadHalfWidthAt(tt)*W;
+    const gx = vpX + g.lane * hw * 0.62;
+    const scale = Math.max(0.02, tt);
+    const figH = H * 0.46 * scale;
+    const sway = Math.sin(g.phase) * figH*0.07;
+
+    // only render if within fog visibility (closer = less fog-obscured)
+    const visibility = 1 - state.fog * (1-t)*(1-t); // far things fade in fog
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, visibility*1.3));
+
+    // faint glow
+    const glow = ctx.createRadialGradient(gx, gy-figH*0.4, 2, gx, gy-figH*0.4, figH*0.7);
+    glow.addColorStop(0,'rgba(210,225,255,0.35)');
+    glow.addColorStop(1,'rgba(210,225,255,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(gx, gy-figH*0.4, figH*0.7, 0, 7); ctx.fill();
+
+    // dress (flared triangle), swaying = dancing
+    ctx.fillStyle = '#e9eef8';
+    ctx.beginPath();
+    ctx.moveTo(gx - figH*0.07 + sway*0.2, gy - figH*0.55);
+    ctx.lineTo(gx + figH*0.07 + sway*0.2, gy - figH*0.55);
+    ctx.lineTo(gx + figH*0.26 + sway, gy - figH*0.02);
+    ctx.lineTo(gx - figH*0.26 + sway, gy - figH*0.02);
+    ctx.closePath(); ctx.fill();
+
+    // torso / raised arms (dancing pose)
+    ctx.beginPath();
+    ctx.moveTo(gx - figH*0.06, gy - figH*0.55);
+    ctx.lineTo(gx + figH*0.06, gy - figH*0.55);
+    ctx.lineTo(gx + figH*0.18 - sway*0.6, gy - figH*0.70 - Math.abs(sway)*0.4);
+    ctx.lineTo(gx - figH*0.18 + sway*0.6, gy - figH*0.70 - Math.abs(sway)*0.4);
+    ctx.closePath(); ctx.fill();
+
+    // head
+    const headR = figH*0.065;
+    const headY = gy - figH*0.62 - headR;
+    ctx.beginPath(); ctx.arc(gx, headY, headR, 0, 7); ctx.fill();
+
+    // hair
+    ctx.fillStyle = '#0c0b10';
+    ctx.beginPath();
+    ctx.moveTo(gx-headR*1.05, headY-headR*0.2);
+    ctx.lineTo(gx+headR*1.05, headY-headR*0.2);
+    ctx.lineTo(gx+headR*0.7+sway*0.3, headY+figH*0.22);
+    ctx.lineTo(gx-headR*0.7+sway*0.3, headY+figH*0.22);
+    ctx.closePath(); ctx.fill();
+
+    // faint red eyes once very close
+    if (t > 0.72){
+      ctx.fillStyle = `rgba(255,40,50,${(t-0.72)/0.28})`;
+      ctx.beginPath(); ctx.arc(gx-headR*0.35, headY, headR*0.16, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(gx+headR*0.35, headY, headR*0.16, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ---- player car (simple shape, bottom centre, offset by playerX) ----
+  const carW = W*0.1, carH = carW*1.5;
+  const carX = W/2 + state.playerX * (botHW - carW*0.6);
+  const carY = H - carH*0.65 + Math.sin(state.shakeT*40)*(state.shakeT>0?6:0);
+  ctx.save();
+  ctx.translate(carX, carY);
+  ctx.rotate(state.steer * 0.12);
+  ctx.fillStyle = '#20242f';
+  roundRect(ctx, -carW/2, -carH/2, carW, carH, 10); ctx.fill();
+  ctx.fillStyle = '#0a0c12';
+  roundRect(ctx, -carW*0.38, -carH*0.28, carW*0.76, carH*0.34, 6); ctx.fill();
+  ctx.restore();
+
+  // ---- fog overlay (vignette + distance fog) ----
+  const fogGrad = ctx.createLinearGradient(0,horizonY,0,H);
+  fogGrad.addColorStop(0, `rgba(170,178,195,${0.55*state.fog + 0.15})`);
+  fogGrad.addColorStop(0.45, `rgba(170,178,195,${0.18*state.fog})`);
+  fogGrad.addColorStop(1, 'rgba(170,178,195,0)');
+  ctx.fillStyle = fogGrad; ctx.fillRect(0,horizonY-40,W,H-horizonY+40);
+
+  const topFog = ctx.createLinearGradient(0,0,0,horizonY);
+  topFog.addColorStop(0,'rgba(10,12,18,0.0)');
+  topFog.addColorStop(1, `rgba(150,160,180,${0.35*state.fog+0.1})`);
+  ctx.fillStyle = topFog; ctx.fillRect(0,0,W,horizonY);
+
+  // ---- headlight cones (lighten the area directly ahead) ----
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  [-1,1].forEach(side => {
+    const baseX = carX + side*carW*0.32;
+    const grad = ctx.createRadialGradient(baseX, carY-carH*0.3, 2, baseX, carY-carH*0.3, H*0.55);
+    grad.addColorStop(0, 'rgba(255,238,190,0.16)');
+    grad.addColorStop(0.5, 'rgba(255,230,180,0.05)');
+    grad.addColorStop(1, 'rgba(255,230,180,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(baseX, carY-carH*0.3);
+    ctx.lineTo(baseX - carW*1.6, horizonY);
+    ctx.lineTo(baseX + carW*2.6, horizonY);
+    ctx.closePath(); ctx.fill();
+  });
+  ctx.restore();
+
+  // vignette
+  const vg = ctx.createRadialGradient(W/2,H*0.55,H*0.2,W/2,H*0.55,H*0.85);
+  vg.addColorStop(0,'rgba(0,0,0,0)');
+  vg.addColorStop(1,'rgba(0,0,0,0.55)');
+  ctx.fillStyle = vg; ctx.fillRect(0,0,W,H);
+
+  // screen shake flash residue
+  if (state.flashT > 0){
+    ctx.fillStyle = `rgba(255,255,255,${state.flashT})`;
+    ctx.fillRect(0,0,W,H);
+  }
+}
+
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+/* ============================================================
+   UPDATE LOOP
+   ============================================================ */
+let lastWarn = false;
+function update(dt){
+  state.t += dt;
+
+  // steering input
+  const left = keys['arrowleft'] || keys['a'] || touchLeft;
+  const right = keys['arrowright'] || keys['d'] || touchRight;
+  const brake = keys['arrowdown'] || keys['s'] || keys[' '] || touchBrake;
+  state.braking = !!brake;
+
+  const steerForce = (right?1:0) - (left?1:0);
+  state.steer += (steerForce*1.0 - state.steer) * Math.min(1, dt*6);
+  state.playerX += state.steer * dt * 1.15;
+  state.playerX = Math.max(-0.92, Math.min(0.92, state.playerX));
+
+  // speed
+  const targetSpeed = brake ? state.baseSpeed*0.45 : Math.min(state.maxSpeed, state.baseSpeed + state.distance*0.015);
+  state.speed += (targetSpeed - state.speed) * Math.min(1, dt*1.5);
+  state.distance += state.speed * dt * 0.1;
+  $('hDist').textContent = String(Math.round(state.distance));
+
+  // fog thickens with distance, with gentle oscillation
+  const target_fog = Math.min(0.85, 0.42 + state.distance*0.00015) + Math.sin(state.t*0.17)*0.05;
+  state.fog += (target_fog - state.fog) * dt;
+
+  // ghost spawn/update
+  if (!state.ghost && state.distance >= state.nextGhostAt){
+    state.ghost = {
+      ahead: 1,                 // 1 = just spawned far away (normalized)
+      spawnAhead: 1,
+      lane: (Math.random()*1.6 - 0.8),
+      phase: Math.random()*10,
+      warned: false,
+    };
+    lastWarn = false;
+  }
+  if (state.ghost){
+    const g = state.ghost;
+    g.phase += dt*2.2;
+    const closingSpeed = (state.speed/state.baseSpeed) * 0.34;
+    g.ahead -= dt * closingSpeed;
+
+    const t = 1 - g.ahead;
+    if (t > 0.45 && !g.warned){ g.warned = true; }
+    if (t > 0.6){
+      $('warn').classList.add('on');
+    } else {
+      $('warn').classList.remove('on');
+    }
+
+    if (g.ahead <= 0.04){
+      // collision check: is player's lane close to ghost's lane?
+      const dLane = Math.abs(state.playerX - g.lane*0.62);
+      if (dLane < 0.22){
+        crash();
+      } else {
+        // dodged — ghost vanishes behind
+        $('warn').classList.remove('on');
+        state.ghost = null;
+        state.nextGhostAt = state.distance + 550 + Math.random()*650;
+      }
+    }
+  }
+
+  if (state.shakeT > 0) state.shakeT = Math.max(0, state.shakeT - dt);
+  if (state.flashT > 0) state.flashT = Math.max(0, state.flashT - dt*2.2);
+}
+
+function crash(){
+  if (state.over) return;
+  state.over = true; state.running = false;
+  state.flashT = 1;
+  screamSound();
+  navigator.vibrate && navigator.vibrate([80,40,120]);
+  $('flash').style.transition = 'none';
+  $('flash').style.opacity = '0.9';
+  requestAnimationFrame(()=>{
+    $('flash').style.transition = 'opacity .6s ease';
+    $('flash').style.opacity = '0';
+  });
+  if (state.distance > best){
+    best = state.distance;
+    localStorage.setItem(BEST_KEY, String(Math.round(best)));
+  }
+  setTimeout(showEnd, 550);
+}
+
+function showEnd(){
+  $('hud').classList.add('hidden');
+  $('endDist').textContent = String(Math.round(state.distance));
+  $('endBest').textContent = String(Math.round(best));
+  $('end').classList.remove('hidden');
+}
+
+/* ============================================================
+   MAIN LOOP
+   ============================================================ */
+let lastTime = 0;
+function frame(ts){
+  requestAnimationFrame(frame);
+  if (!lastTime) lastTime = ts;
+  let dt = (ts - lastTime)/1000; lastTime = ts;
+  dt = Math.min(dt, 0.05);
+
+  if (state.running && !state.paused && !state.over){
+    update(dt);
+  }
+  drawScene(dt);
+}
+requestAnimationFrame(frame);
+
+/* ============================================================
+   UI WIRING
+   ============================================================ */
+function togglePause(){
+  if (!state.running || state.over) return;
+  state.paused = !state.paused;
+  $('pause').classList.toggle('hidden', !state.paused);
+}
+
+$('startBtn').addEventListener('click', () => {
+  try {
+    initAudio();
+    if (actx && actx.state === 'suspended') actx.resume();
+  } catch (e) { /* audio not available in this browser/context — game still playable */ }
+  $('menu').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  $('end').classList.add('hidden');
+  resetGame();
+});
+$('resumeBtn').addEventListener('click', togglePause);
+$('quitBtn').addEventListener('click', () => {
+  state.running = false; state.paused = false;
+  $('pause').classList.add('hidden');
+  $('hud').classList.add('hidden');
+  $('menu').classList.remove('hidden');
+});
+$('retryBtn').addEventListener('click', () => {
+  $('end').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  resetGame();
+});
+$('homeBtn').addEventListener('click', () => { window.location.href = 'index.html'; });
+$('pauseBtn').addEventListener('click', togglePause);
+$('muteBtn').addEventListener('click', () => setMuted(!muted));
+
+$('hBest').textContent = String(Math.round(best));
+})();
+</script>
+</body>
+</html>
