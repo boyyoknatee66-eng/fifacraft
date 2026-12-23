@@ -19,16 +19,19 @@
   --bone:#e8ecf5; --dim:#9aa3b8;
   --amber:#ffb54a; --gold:#ffd75e; --alarm:#ff4d5e; --ok:#2ee66b;
 }
-*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;
+  -webkit-touch-callout:none}
 html,body{height:100%;background:#000;overflow:hidden;color:var(--bone);
   font-family:'Sarabun','Noto Sans Thai',Tahoma,sans-serif;touch-action:none;
-  -webkit-user-select:none;user-select:none}
+  -webkit-user-select:none;user-select:none;overscroll-behavior:none;
+  position:fixed;width:100%}
 .hidden{display:none!important}
 #game{position:fixed;inset:0}
 #game canvas{display:block;width:100%;height:100%}
 
 .overlay{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
-  padding:24px;overflow-y:auto;background:rgba(4,5,8,.86);backdrop-filter:blur(4px)}
+  padding:24px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  background:rgba(4,5,8,.86);backdrop-filter:blur(4px)}
 .panel{max-width:560px;width:100%;text-align:center}
 h1{font-family:'Kanit',sans-serif;font-weight:800;line-height:1.05;letter-spacing:.5px;
   font-size:clamp(38px,7vw,64px);color:var(--bone);
@@ -58,17 +61,23 @@ kbd{display:inline-block;min-width:26px;padding:1px 8px;margin:0 2px;border-radi
   background:rgba(255,77,94,.16);border:1px solid rgba(255,77,94,.5);color:#ffb6bd;font:600 13px 'Kanit',sans-serif;
   opacity:0;transition:.25s opacity;letter-spacing:.3px}
 #warn.on{opacity:1}
-#pauseBtn,#muteBtn{position:absolute;top:14px;width:42px;height:42px;border-radius:50%;background:rgba(10,12,18,.6);
-  border:1px solid rgba(255,255,255,.14);color:#fff;font-size:17px;display:grid;place-items:center;pointer-events:auto}
-#pauseBtn{right:14px}
-#muteBtn{right:64px}
+#pauseBtn,#muteBtn{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));width:42px;height:42px;border-radius:50%;
+  background:rgba(10,12,18,.6);border:1px solid rgba(255,255,255,.14);color:#fff;font-size:17px;
+  display:grid;place-items:center;pointer-events:auto}
+#pauseBtn{right:calc(14px + env(safe-area-inset-right,0px))}
+#muteBtn{right:calc(64px + env(safe-area-inset-right,0px))}
 
 #touch{position:absolute;inset:0;pointer-events:none}
-.tbtn{position:absolute;bottom:22px;width:78px;height:78px;border-radius:50%;background:rgba(255,255,255,.08);
-  border:1px solid rgba(255,255,255,.2);display:grid;place-items:center;font-size:30px;color:#fff;pointer-events:auto}
-#tLeft{left:22px} #tRight{left:112px}
-#tBrake{right:22px;background:rgba(255,77,94,.14);border-color:rgba(255,77,94,.4);font-size:14px;font-weight:700;font-family:'Kanit',sans-serif}
+.tbtn{position:absolute;bottom:calc(22px + env(safe-area-inset-bottom,0px));width:78px;height:78px;border-radius:50%;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);display:grid;place-items:center;
+  font-size:30px;color:#fff;pointer-events:auto}
+#tLeft{left:calc(22px + env(safe-area-inset-left,0px))} #tRight{left:calc(112px + env(safe-area-inset-left,0px))}
+#tBrake{right:calc(22px + env(safe-area-inset-right,0px));background:rgba(255,77,94,.14);border-color:rgba(255,77,94,.4);
+  font-size:14px;font-weight:700;font-family:'Kanit',sans-serif}
+/* Hide touch controls only for mouse/trackpad-primary devices; JS below force-shows
+   them on any device that actually reports touch support (covers iPad + Magic Keyboard/trackpad). */
 @media (hover:hover) and (pointer:fine){ #touch{display:none} }
+html.has-touch #touch{display:block}
 
 .flash{position:fixed;inset:0;z-index:40;background:#fff;opacity:0;pointer-events:none}
 </style>
@@ -150,7 +159,16 @@ function resize(){
   ctx.setTransform(DPR,0,0,DPR,0,0);
 }
 window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 300));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 resize();
+
+// Feature-detect touch (iPad reports hover:none/pointer:coarse normally, but an iPad
+// paired with a trackpad/Magic Keyboard can report fine/hover — force the on-screen
+// controls to show whenever the device can actually receive touch input at all).
+if ('ontouchstart' in window || navigator.maxTouchPoints > 0){
+  document.documentElement.classList.add('has-touch');
+}
 
 /* ============================================================
    AUDIO — เพลงหลอน ๆ สังเคราะห์เองสด ๆ (ไม่ใช้ไฟล์ลิขสิทธิ์)
@@ -185,6 +203,13 @@ function initAudio(){
   musicGain = actx.createGain(); musicGain.gain.value = 0.18; musicGain.connect(masterGain);
 
   scheduleMusic();
+
+  // iPadOS/iOS can silently suspend the AudioContext (Control Center, lock screen,
+  // Split View, a phone-call interruption) — put it back on resuming interaction.
+  const tryResume = () => { if (actx && actx.state !== 'running') actx.resume().catch(()=>{}); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tryResume(); });
+  window.addEventListener('pageshow', tryResume);
+  window.addEventListener('focus', tryResume);
 }
 
 // Thai-flavoured pentatonic scale (approx, built on D)
