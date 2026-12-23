@@ -418,11 +418,22 @@ function drawScene(dt){
     ctx.lineTo(gx-headR*0.7+sway*0.3, headY+figH*0.22);
     ctx.closePath(); ctx.fill();
 
-    // faint red eyes once very close
-    if (t > 0.72){
-      ctx.fillStyle = `rgba(255,40,50,${(t-0.72)/0.28})`;
-      ctx.beginPath(); ctx.arc(gx-headR*0.35, headY, headR*0.16, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.arc(gx+headR*0.35, headY, headR*0.16, 0, 7); ctx.fill();
+    // big glowing red eyes once she's close enough to notice
+    if (t > 0.55){
+      const eyeA = Math.min(1, (t-0.55)/0.25);
+      const eyeR = headR * 0.42;
+      [-1,1].forEach(side => {
+        const ex = gx + side*headR*0.42, ey = headY;
+        const eyeGlow = ctx.createRadialGradient(ex,ey,0,ex,ey,eyeR*2.4);
+        eyeGlow.addColorStop(0, `rgba(255,50,60,${0.8*eyeA})`);
+        eyeGlow.addColorStop(1, 'rgba(255,50,60,0)');
+        ctx.fillStyle = eyeGlow;
+        ctx.beginPath(); ctx.arc(ex,ey,eyeR*2.4,0,7); ctx.fill();
+        ctx.fillStyle = `rgba(255,30,40,${eyeA})`;
+        ctx.beginPath(); ctx.arc(ex,ey,eyeR,0,7); ctx.fill();
+        ctx.fillStyle = `rgba(20,0,0,${eyeA})`;
+        ctx.beginPath(); ctx.arc(ex,ey,eyeR*0.4,0,7); ctx.fill();
+      });
     }
     ctx.restore();
   }
